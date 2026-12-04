@@ -9,10 +9,45 @@
 (function () {
   "use strict";
 
+  // index.html 의 ?v= 와 같이 올린다. 푸터와 콘솔에 찍혀서
+  // "옛 버전이 캐시돼 있는지"를 눈으로 확인할 수 있다.
+  var APP_VERSION = "3";
+
+  // ── 조용히 죽지 않게 한다 ────────────────────────────────────────
+  // 스크립트가 에러로 멈추면 버튼이 아무 반응을 하지 않는다.
+  // 참여자에게는 "먹통"으로만 보이므로, 무슨 일인지 화면에 띄운다.
+  function showFatal(msg) {
+    var b = document.getElementById("banner-error");
+    if (!b) return;
+    b.textContent = "⚠ " + msg;
+    b.hidden = false;
+  }
+  window.addEventListener("error", function (e) {
+    showFatal("오류가 발생했습니다 (" + (e.message || "알 수 없음") +
+              "). 새로고침해 주세요 — Windows: Ctrl+Shift+R / Mac: Cmd+Shift+R");
+  });
+
   var CONFIG = window.EXPERIMENT_CONFIG || {};
   var STATE_KEY = "pricequiz.state.v1";
   var QUEUE_KEY = "pricequiz.queue.v1";
   var MAX_PRICE = 100000000;      // schema.sql 의 CHECK 와 같은 값
+  var MIN_VIEW_MS = 3000;         // 최소 응시 시간
+  var LOAD_TIMEOUT_MS = 8000;     // 이미지가 끝내 응답하지 않을 때의 한계
+
+  // ── HTML 과 JS 의 버전이 어긋났는지 먼저 본다 ────────────────────
+  // (브라우저가 옛 app.js 를 캐시한 채 새 index.html 을 받은 경우)
+  var REQUIRED_IDS = ["step-intro", "step-image", "step-price", "step-buy", "step-done",
+                      "stimulus", "price", "btn-start", "btn-image-next",
+                      "btn-price-next", "btn-submit"];
+  var missingIds = REQUIRED_IDS.filter(function (id) {
+    return !document.getElementById(id);
+  });
+  if (missingIds.length) {
+    showFatal("페이지의 옛 버전이 캐시돼 있습니다. 새로고침해 주세요 — " +
+              "Windows: Ctrl+Shift+R / Mac: Cmd+Shift+R  (없는 요소: " +
+              missingIds.join(", ") + ")");
+    return;
+  }
 
   // ── localStorage 는 사생활 보호 모드 등에서 막힐 수 있다 ──────────
   var memoryStore = {};
@@ -63,7 +98,23 @@
     return null;
   }
 
-  var isTest = new URLSearchParams(window.location.search).get("test") === "1";
+  var params = new URLSearchParams(window.location.search);
+
+  // ?reset=1 — 테스트하다 제출해 버려서 완료 화면에 갇혔을 때 빠져나오는 길.
+  // 배정된 그룹과 제출 기록을 지우고 처음부터 다시 시작한다.
+  if (params.get("reset") === "1") {
+    try {
+      window.localStorage.removeItem(STATE_KEY);
+      window.localStorage.removeItem(QUEUE_KEY);
+    } catch (e) { /* 무시 */ }
+    memoryStore = {};
+    params.delete("reset");
+    var q = params.toString();
+    window.location.replace(window.location.pathname + (q ? "?" + q : ""));
+    return;
+  }
+
+  var isTest = params.get("test") === "1";
   var state = loadState();
   if (!state) {
     state = {
@@ -214,12 +265,21 @@
   //  넘길 수 있다. A 그룹은 오래 보고 B 그룹은 스쳐 지나가면, 추정가 차이가
   //  "이미지가 달라서"인지 "본 시간이 달라서"인지 구분할 수 없다.
   //  그래서 양쪽 모두 최소 MIN_VIEW_MS 동안 보게 맞춘다.
-  var MIN_VIEW_MS = 3000;
   var IMAGE_EXTS = ["png", "jpg", "jpeg", "webp"];   // 확장자를 순서대로 시도한다
 
   var extIndex = 0;
   var viewStart = null;
   var viewedTracked = false;
+  var gateStarted = false;
+  var loadTimer = null;
+
+  // load 도 error 도 끝내 오지 않는 경우(네트워크가 멈춘 채 매달린 경우)
+  // 다음 버튼이 영영 잠긴다. 한계 시간을 두어 반드시 빠져나가게 한다.
+  function releaseGate(hintText) {
+    if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; }
+    btnImageNext.disabled = false;
+    imageHint.textContent = hintText;
+  }
 
   function stimulusPath(ext) {
     return "images/image_" + state.variant + "." + ext;
@@ -229,10 +289,18 @@
     extIndex = 0;
     imageError.hidden = true;
     stimulus.src = stimulusPath(IMAGE_EXTS[extIndex]);
+    loadTimer = setTimeout(function () {
+      if (gateStarted) return;              // 이미 정상 경로로 들어갔으면 그만둔다
+      imageError.hidden = false;
+      stimulus.hidden = true;
+      releaseGate("이미지를 불러오지 못했습니다. 다음으로 넘어갈 수 있습니다.");
+    }, LOAD_TIMEOUT_MS);
   }
 
   stimulus.addEventListener("load", function () {
-    if (viewStart !== null) return;              // 이미 시작했으면 다시 재지 않는다
+    if (gateStarted) return;                     // 이미 시작했으면 다시 재지 않는다
+    gateStarted = true;
+    if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; }
     viewStart = Date.now();
     track("image_view", { file: stimulus.getAttribute("src") });
     startViewGate();
@@ -248,8 +316,7 @@
     // 데이터에 image_view 가 없으면 나중에 걸러낼 수 있다.
     stimulus.hidden = true;          // 깨진 이미지 아이콘을 보이지 않게
     imageError.hidden = false;
-    btnImageNext.disabled = false;
-    imageHint.textContent = "이미지를 불러오지 못했습니다. 다음으로 넘어갈 수 있습니다.";
+    releaseGate("이미지를 불러오지 못했습니다. 다음으로 넘어갈 수 있습니다.");
   });
 
   function startViewGate() {
@@ -261,8 +328,7 @@
         imageHint.textContent = remain + "초 후 다음으로 넘어갈 수 있습니다.";
       } else {
         clearInterval(timer);
-        btnImageNext.disabled = false;
-        imageHint.textContent = "충분히 보셨다면 다음으로 넘어가 주세요.";
+        releaseGate("충분히 보셨다면 다음으로 넘어가 주세요.");
       }
     }, 1000);
   }
@@ -365,6 +431,21 @@
     }
   }
 
+  // ── 버전 표시 (옛 캐시가 도는지 눈으로 확인하는 용도) ─────────────
+  var versionEl = $("version");
+  if (versionEl) versionEl.textContent = "· v" + APP_VERSION;
+
+  // ── 완료 화면에서 빠져나오는 길 (테스트할 때만 보인다) ────────────
+  var btnReset = $("btn-reset");
+  if (btnReset) {
+    btnReset.hidden = !state.isTest;
+    btnReset.addEventListener("click", function () {
+      var p2 = new URLSearchParams(window.location.search);
+      p2.set("reset", "1");
+      window.location.search = p2.toString();
+    });
+  }
+
   // ── 시작 ──────────────────────────────────────────────────────────
   track("page_view", {});
   flush();
@@ -379,5 +460,6 @@
   if (state.submitted) show("done");
   updateDoneStatus();
 
-  console.log("[실험] 그룹", state.variant, "| 테스트", state.isTest, "| 전송설정", configured);
+  console.log("[실험] v" + APP_VERSION, "| 그룹", state.variant,
+              "| 테스트", state.isTest, "| 전송설정", configured);
 })();
