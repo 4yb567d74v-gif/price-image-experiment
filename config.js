@@ -9,6 +9,6 @@
 //  🚫 service_role 키는 절대 이 파일에 넣지 마세요. 전체 데이터를 읽고 지울 수 있습니다.
 // =====================================================================
 window.EXPERIMENT_CONFIG = {
-  SUPABASE_URL: "",
-  SUPABASE_ANON_KEY: "",
+  SUPABASE_URL: "https://dmiuwknlpiuxatdxuenq.supabase.co",
+  SUPABASE_ANON_KEY: "sb_publishable_9cKpfbPymQWMsLPsShmLUw_o4X2ahme",
 };
