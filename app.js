@@ -11,7 +11,7 @@
 
   // index.html 의 ?v= 와 같이 올린다. 푸터와 콘솔에 찍혀서
   // "옛 버전이 캐시돼 있는지"를 눈으로 확인할 수 있다.
-  var APP_VERSION = "3";
+  var APP_VERSION = "4";
 
   // ── 조용히 죽지 않게 한다 ────────────────────────────────────────
   // 스크립트가 에러로 멈추면 버튼이 아무 반응을 하지 않는다.
@@ -291,8 +291,8 @@
     stimulus.src = stimulusPath(IMAGE_EXTS[extIndex]);
     loadTimer = setTimeout(function () {
       if (gateStarted) return;              // 이미 정상 경로로 들어갔으면 그만둔다
-      imageError.hidden = false;
       stimulus.hidden = true;
+      showImageError();
       releaseGate("이미지를 불러오지 못했습니다. 다음으로 넘어갈 수 있습니다.");
     }, LOAD_TIMEOUT_MS);
   }
@@ -315,9 +315,21 @@
     // 전부 실패 — 참여를 막지는 않는다.
     // 데이터에 image_view 가 없으면 나중에 걸러낼 수 있다.
     stimulus.hidden = true;          // 깨진 이미지 아이콘을 보이지 않게
-    imageError.hidden = false;
+    showImageError();
     releaseGate("이미지를 불러오지 못했습니다. 다음으로 넘어갈 수 있습니다.");
   });
+
+  // 실패 원인은 둘 중 하나다: 파일이 아직 안 올라갔거나, 네트워크 문제거나.
+  // "네트워크를 확인하세요"만 띄우면 운영자가 원인을 못 찾는다.
+  function showImageError() {
+    var detail = $("image-error-detail");
+    if (detail) {
+      detail.textContent = state.isTest
+        ? " 찾아본 경로: " + IMAGE_EXTS.map(stimulusPath).join(", ")
+        : " 잠시 후 다시 시도해 주세요.";
+    }
+    imageError.hidden = false;
+  }
 
   function startViewGate() {
     var remain = Math.ceil(MIN_VIEW_MS / 1000);

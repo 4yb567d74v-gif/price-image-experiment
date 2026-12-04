@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>이 옷, 얼마일까요?</title>
-<link rel="stylesheet" href="styles.css?v=3">
+<link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
 
@@ -37,7 +37,7 @@
     <div class="image-wrap">
       <img id="stimulus" alt="가격을 추측할 옷">
       <p id="image-error" class="notice" hidden>
-        이미지를 불러오지 못했습니다. 네트워크를 확인하고 새로고침해 주세요.
+        이미지를 불러오지 못했습니다.<span id="image-error-detail"></span>
       </p>
     </div>
     <button type="button" class="primary" data-track-id="image_next" id="btn-image-next" disabled>
@@ -99,7 +99,7 @@
 
 <!-- ?v= 는 캐시 깨기용. 파일을 고치면 app.js 의 APP_VERSION 과 함께 숫자를 올린다.
      이게 없으면 브라우저가 옛 JS 를 들고 새 HTML 을 받아 스크립트가 죽는다. -->
-<script src="config.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="config.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

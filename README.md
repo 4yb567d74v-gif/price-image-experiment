@@ -13,6 +13,7 @@
 | `config.js` | **Supabase URL / anon 키를 여기에 넣습니다** |
 | `schema.sql` | 테이블 + RLS 정책 (Supabase SQL Editor에 붙여넣기) |
 | `images/` | `image_A.png`, `image_B.png` |
+| `add-images.sh` | 자극 이미지 두 장을 넣고 통제 조건을 점검 |
 | `deploy.sh` | 별도 공개 리포로 GitHub Pages 배포 |
 
 ---
@@ -41,8 +42,16 @@ window.EXPERIMENT_CONFIG = {
 > 웹페이지에 넣으면 누구나 볼 수 있습니다. `anon` 키는 공개 전제로 만들어진 키라 괜찮습니다.
 
 ### 3. 이미지 넣기
-`images/README.md` 참고. 두 이미지는 **한 가지 변수만** 달라야 하고,
-해상도·밝기·배경·구도·용량은 똑같이 맞춰야 합니다.
+
+```bash
+./add-images.sh ~/Downloads/내A이미지.png ~/Downloads/내B이미지.png
+```
+
+파일을 `images/image_A.*`, `images/image_B.*` 로 복사하고 **통제 조건을 점검**합니다
+(해상도 일치, 용량 차이, 확장자 일치). 직접 복사해도 되지만 파일명은 정확히 맞춰야 합니다.
+
+두 이미지는 **한 가지 변수만** 달라야 하고 해상도·밝기·배경·구도·용량은 똑같아야 합니다.
+자세한 내용은 `images/README.md`.
 
 ### 4. 배포
 ```bash
@@ -77,7 +86,19 @@ GitHub Pages 는 `cache-control: max-age=600` 으로 응답하므로, 배포 후
 ### 3. 완료 화면에 갇혔다면
 이미 제출한 브라우저입니다. 주소에 `?reset=1` 을 붙이세요.
 
-### 4. 이미지에서 "다음" 이 안 열린다면
+### 4. 이미지가 안 뜬다면
+**가장 흔한 원인은 파일이 아직 없는 것입니다.** 확인:
+
+```bash
+ls 03_deck/experiment/images/          # image_A.*, image_B.* 가 있어야 합니다
+curl -s -o /dev/null -w "%{http_code}\n" \
+  https://<아이디>.github.io/price-image-experiment/images/image_A.png   # 200 이어야 합니다
+```
+
+`?test=1` 로 들어가면 화면에 **찾아본 경로가 그대로 표시**됩니다.
+파일을 넣은 뒤에는 `./deploy.sh` 를 **다시 실행**해야 반영됩니다 — 로컬에만 넣으면 사이트에는 없습니다.
+
+### 5. 이미지에서 "다음" 이 안 열린다면
 - 최소 응시 **3초**가 지나야 열립니다 (카운트다운이 보입니다)
 - 이미지를 못 불러오면 안내 문구가 뜨고 바로 열립니다
 - 네트워크가 멈춰 응답이 없으면 **8초 후 자동으로** 열립니다
