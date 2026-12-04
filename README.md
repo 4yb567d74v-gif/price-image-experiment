@@ -7,12 +7,12 @@
 
 | 파일 | 역할 |
 |---|---|
-| `index.html` | 화면 (안내 → 영상 → 가격 → 구매 의향 → 완료) |
+| `index.html` | 화면 (안내 → 이미지 → 가격 → 구매 의향 → 완료) |
 | `styles.css` | 무채색 전용 스타일 (`DESIGN.md` 의 실험 페이지 토큰) |
 | `app.js` | A/B 배정 · 퍼널 기록 · 전송 |
 | `config.js` | **Supabase URL / anon 키를 여기에 넣습니다** |
 | `schema.sql` | 테이블 + RLS 정책 (Supabase SQL Editor에 붙여넣기) |
-| `videos/` | `video_A.mp4`, `video_B.mp4` |
+| `images/` | `image_A.png`, `image_B.png` |
 | `deploy.sh` | 별도 공개 리포로 GitHub Pages 배포 |
 
 ---
@@ -24,7 +24,7 @@ Supabase 대시보드 → **SQL Editor** → `schema.sql` 전체를 붙여넣고
 
 만들어지는 것:
 - `responses` — 참여자당 1행 (추정가, 구매 의향, 버튼 클릭 집계)
-- `events` — 퍼널 이벤트 (`page_view`, `video_play`, `video_complete`, `price_input`, `submit`, `button_click`)
+- `events` — 퍼널 이벤트 (`page_view`, `image_view`, `image_viewed`, `price_input`, `submit`, `button_click`)
 - RLS: **익명(anon)은 INSERT만** 가능. 읽기·수정·삭제 전부 차단
 
 ### 2. 키 넣기
@@ -40,8 +40,9 @@ window.EXPERIMENT_CONFIG = {
 > 🚫 **`service_role` 키는 절대 넣지 마세요.** 전체 데이터를 읽고 지울 수 있는 키이고,
 > 웹페이지에 넣으면 누구나 볼 수 있습니다. `anon` 키는 공개 전제로 만들어진 키라 괜찮습니다.
 
-### 3. 영상 넣기
-`videos/README.md` 참고. 두 영상은 **한 가지 변수만** 달라야 합니다.
+### 3. 이미지 넣기
+`images/README.md` 참고. 두 이미지는 **한 가지 변수만** 달라야 하고,
+해상도·밝기·배경·구도·용량은 똑같이 맞춰야 합니다.
 
 ### 4. 배포
 ```bash
@@ -54,6 +55,15 @@ window.EXPERIMENT_CONFIG = {
 ---
 
 ## 동작 방식
+
+### 최소 응시 시간 (3초)
+
+영상이었을 때는 "끝까지 보기"가 노출 시간을 자동으로 맞춰줬지만, 이미지는 0.1초 만에 넘길 수 있습니다.
+A 그룹은 오래 보고 B 그룹은 스쳐 지나가면, 추정가 차이가 **"이미지가 달라서"인지 "본 시간이 달라서"인지
+구분할 수 없습니다.** 그래서 양쪽 모두 최소 3초를 보게 하고, 실제 응시 시간을
+`image_viewed` 이벤트의 `detail.dwell_ms` 에 기록합니다.
+
+분석할 때 두 그룹의 응시 시간 분포가 비슷한지 먼저 확인하세요 (`schema.sql` 아래쪽에 쿼리가 있습니다).
 
 ### A/B 배정
 첫 방문 시 `crypto.getRandomValues` 로 50:50 배정 → `localStorage` 에 저장.
@@ -81,7 +91,7 @@ Supabase 전송이 실패하면 `localStorage` 큐에 쌓고 재시도합니다
 ## 개인정보
 
 **저장하는 것**: 익명 `participant_id`(브라우저가 만든 난수 UUID), A/B 그룹, 추정가,
-구매 의향, 퍼널 이벤트, 버튼 클릭 수, 클라이언트 시각
+구매 의향, 퍼널 이벤트, **이미지 응시 시간**, 버튼 클릭 수, 클라이언트 시각
 
 **저장하지 않는 것**: 이름, 이메일, 연락처, IP, User-Agent, 화면 해상도
 
@@ -102,8 +112,8 @@ Supabase 전송이 실패하면 `localStorage` 큐에 쌓고 재시도합니다
 
 ## 디자인이 무채색인 이유
 
-실험에서 바꾸는 변수는 **영상 하나뿐**이어야 합니다. 페이지에 파란 버튼이 있으면 그 색이
-가격 인상에 영향을 줄 수 있고, 그러면 "영상이 추정가를 움직였다"고 말할 수 없게 됩니다.
+실험에서 바꾸는 변수는 **자극 이미지 하나뿐**이어야 합니다. 페이지에 파란 버튼이 있으면 그 색이
+가격 인상에 영향을 줄 수 있고, 그러면 "이미지가 추정가를 움직였다"고 말할 수 없게 됩니다.
 
 같은 이유로 **다크 모드도 끕니다**(`color-scheme: light`). 기기 설정에 따라 배경색이 달라지면
 그 자체가 통제되지 않은 변수입니다. 참여자 37명이 전부 같은 화면을 봐야 합니다.

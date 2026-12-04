@@ -29,20 +29,20 @@
     <button type="button" class="primary" data-track-id="intro_start" id="btn-start">시작하기</button>
   </section>
 
-  <!-- ── 2. 영상 ───────────────────────────────────────────── -->
-  <section id="step-video" class="step" hidden>
+  <!-- ── 2. 이미지 ─────────────────────────────────────────── -->
+  <section id="step-image" class="step" hidden>
     <p class="progress">1 / 3</p>
-    <h2>영상을 끝까지 봐 주세요</h2>
-    <div class="video-wrap">
-      <video id="video" playsinline preload="auto" controls></video>
-      <p id="video-error" class="notice" hidden>
-        영상을 불러오지 못했습니다. 네트워크를 확인하고 새로고침해 주세요.
+    <h2>이 옷을 잘 봐 주세요</h2>
+    <div class="image-wrap">
+      <img id="stimulus" alt="가격을 추측할 옷">
+      <p id="image-error" class="notice" hidden>
+        이미지를 불러오지 못했습니다. 네트워크를 확인하고 새로고침해 주세요.
       </p>
     </div>
-    <button type="button" class="primary" data-track-id="video_next" id="btn-video-next" disabled>
+    <button type="button" class="primary" data-track-id="image_next" id="btn-image-next" disabled>
       다음
     </button>
-    <p class="hint" id="video-hint">영상이 끝나면 다음 버튼이 열립니다.</p>
+    <p class="hint" id="image-hint"></p>
   </section>
 
   <!-- ── 3. 가격 입력 ──────────────────────────────────────── -->

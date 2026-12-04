@@ -3,7 +3,7 @@
    데이터리터러시 기말발표 · 수업 과제용
 
    저장하는 것   : 익명 participant_id(브라우저가 만든 난수), A/B 그룹,
-                   추정가, 구매 의향, 퍼널 이벤트, 버튼 클릭 수
+                   추정가, 구매 의향, 퍼널 이벤트, 응시 시간, 버튼 클릭 수
    저장하지 않는 것: 이름, 이메일, IP, User-Agent, 화면 정보
    ===================================================================== */
 (function () {
@@ -162,7 +162,7 @@
   }
 
   // ── 화면 전환 ─────────────────────────────────────────────────────
-  var steps = ["intro", "video", "price", "buy", "done"];
+  var steps = ["intro", "image", "price", "buy", "done"];
   function show(name) {
     steps.forEach(function (s) {
       var el = document.getElementById("step-" + s);
@@ -173,10 +173,10 @@
 
   // ── 요소 ──────────────────────────────────────────────────────────
   var $ = function (id) { return document.getElementById(id); };
-  var video        = $("video");
-  var videoError   = $("video-error");
-  var videoHint    = $("video-hint");
-  var btnVideoNext = $("btn-video-next");
+  var stimulus     = $("stimulus");
+  var imageError   = $("image-error");
+  var imageHint    = $("image-hint");
+  var btnImageNext = $("btn-image-next");
   var priceInput   = $("price");
   var priceError   = $("price-error");
   var btnPriceNext = $("btn-price-next");
@@ -203,34 +203,79 @@
 
   // ── 1. 안내 → 영상 ────────────────────────────────────────────────
   $("btn-start").addEventListener("click", function () {
-    video.src = "videos/video_" + state.variant + ".mp4";
-    video.load();
-    show("video");
+    show("image");
+    loadStimulus();
   });
 
-  // ── 2. 영상 ───────────────────────────────────────────────────────
-  var playedOnce = false, completedOnce = false;
+  // ── 2. 자극 이미지 ────────────────────────────────────────────────
+  //
+  //  최소 응시 시간을 두는 이유:
+  //  영상은 "끝까지 보기"로 노출 시간이 자동으로 같아졌지만, 이미지는 0.1초 만에
+  //  넘길 수 있다. A 그룹은 오래 보고 B 그룹은 스쳐 지나가면, 추정가 차이가
+  //  "이미지가 달라서"인지 "본 시간이 달라서"인지 구분할 수 없다.
+  //  그래서 양쪽 모두 최소 MIN_VIEW_MS 동안 보게 맞춘다.
+  var MIN_VIEW_MS = 3000;
+  var IMAGE_EXTS = ["png", "jpg", "jpeg", "webp"];   // 확장자를 순서대로 시도한다
 
-  video.addEventListener("play", function () {
-    if (!playedOnce) { playedOnce = true; track("video_play", {}); }
-    else { track("video_play", { replay: true }); }
+  var extIndex = 0;
+  var viewStart = null;
+  var viewedTracked = false;
+
+  function stimulusPath(ext) {
+    return "images/image_" + state.variant + "." + ext;
+  }
+
+  function loadStimulus() {
+    extIndex = 0;
+    imageError.hidden = true;
+    stimulus.src = stimulusPath(IMAGE_EXTS[extIndex]);
+  }
+
+  stimulus.addEventListener("load", function () {
+    if (viewStart !== null) return;              // 이미 시작했으면 다시 재지 않는다
+    viewStart = Date.now();
+    track("image_view", { file: stimulus.getAttribute("src") });
+    startViewGate();
   });
 
-  video.addEventListener("ended", function () {
-    btnVideoNext.disabled = false;
-    videoHint.textContent = "다음으로 넘어가 주세요.";
-    if (!completedOnce) { completedOnce = true; track("video_complete", {}); }
-    else { track("video_complete", { replay: true }); }
+  stimulus.addEventListener("error", function () {
+    extIndex += 1;
+    if (extIndex < IMAGE_EXTS.length) {          // 다음 확장자로 시도
+      stimulus.src = stimulusPath(IMAGE_EXTS[extIndex]);
+      return;
+    }
+    // 전부 실패 — 참여를 막지는 않는다.
+    // 데이터에 image_view 가 없으면 나중에 걸러낼 수 있다.
+    stimulus.hidden = true;          // 깨진 이미지 아이콘을 보이지 않게
+    imageError.hidden = false;
+    btnImageNext.disabled = false;
+    imageHint.textContent = "이미지를 불러오지 못했습니다. 다음으로 넘어갈 수 있습니다.";
   });
 
-  video.addEventListener("error", function () {
-    videoError.hidden = false;
-    // 영상이 없어도 참여를 막지는 않는다 (데이터에 video_complete 가 없으면 걸러낼 수 있다)
-    btnVideoNext.disabled = false;
-    videoHint.textContent = "영상을 불러오지 못했습니다. 다음으로 넘어갈 수 있습니다.";
-  });
+  function startViewGate() {
+    var remain = Math.ceil(MIN_VIEW_MS / 1000);
+    imageHint.textContent = remain + "초 후 다음으로 넘어갈 수 있습니다.";
+    var timer = setInterval(function () {
+      remain -= 1;
+      if (remain > 0) {
+        imageHint.textContent = remain + "초 후 다음으로 넘어갈 수 있습니다.";
+      } else {
+        clearInterval(timer);
+        btnImageNext.disabled = false;
+        imageHint.textContent = "충분히 보셨다면 다음으로 넘어가 주세요.";
+      }
+    }, 1000);
+  }
 
-  btnVideoNext.addEventListener("click", function () { show("price"); });
+  btnImageNext.addEventListener("click", function () {
+    if (!viewedTracked) {
+      viewedTracked = true;
+      track("image_viewed", {
+        dwell_ms: viewStart === null ? null : Date.now() - viewStart
+      });
+    }
+    show("price");
+  });
 
   // ── 3. 가격 입력 ──────────────────────────────────────────────────
   var priceTracked = false;
