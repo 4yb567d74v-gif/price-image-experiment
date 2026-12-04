@@ -1,0 +1,338 @@
+/* =====================================================================
+   "이 옷, 얼마일까요?" — 가격 맞히기 실험
+   데이터리터러시 기말발표 · 수업 과제용
+
+   저장하는 것   : 익명 participant_id(브라우저가 만든 난수), A/B 그룹,
+                   추정가, 구매 의향, 퍼널 이벤트, 버튼 클릭 수
+   저장하지 않는 것: 이름, 이메일, IP, User-Agent, 화면 정보
+   ===================================================================== */
+(function () {
+  "use strict";
+
+  var CONFIG = window.EXPERIMENT_CONFIG || {};
+  var STATE_KEY = "pricequiz.state.v1";
+  var QUEUE_KEY = "pricequiz.queue.v1";
+  var MAX_PRICE = 100000000;      // schema.sql 의 CHECK 와 같은 값
+
+  // ── localStorage 는 사생활 보호 모드 등에서 막힐 수 있다 ──────────
+  var memoryStore = {};
+  var storage = {
+    get: function (k) {
+      try { return window.localStorage.getItem(k); }
+      catch (e) { return k in memoryStore ? memoryStore[k] : null; }
+    },
+    set: function (k, v) {
+      try { window.localStorage.setItem(k, v); }
+      catch (e) { memoryStore[k] = v; }
+    }
+  };
+
+  // ── 난수 ──────────────────────────────────────────────────────────
+  function randomUUID() {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      return window.crypto.randomUUID();
+    }
+    var b = new Uint8Array(16);
+    window.crypto.getRandomValues(b);
+    b[6] = (b[6] & 0x0f) | 0x40;                 // version 4
+    b[8] = (b[8] & 0x3f) | 0x80;                 // variant
+    var hex = [].map.call(b, function (x) {
+      return ("0" + x.toString(16)).slice(-2);
+    }).join("");
+    return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16),
+            hex.slice(16, 20), hex.slice(20)].join("-");
+  }
+
+  // 50:50 배정. Math.random() 대신 암호학적 난수를 쓴다.
+  // 2^32 는 2로 나누어떨어지므로 나머지 연산에 치우침이 없다.
+  function assignVariant() {
+    var a = new Uint32Array(1);
+    window.crypto.getRandomValues(a);
+    return (a[0] % 2) === 0 ? "A" : "B";
+  }
+
+  // ── 참여자 상태: 한 번 정해지면 새로고침해도 유지된다 ─────────────
+  function loadState() {
+    var raw = storage.get(STATE_KEY);
+    if (raw) {
+      try {
+        var s = JSON.parse(raw);
+        if (s && (s.variant === "A" || s.variant === "B") && s.participantId) return s;
+      } catch (e) { /* 깨진 값이면 새로 만든다 */ }
+    }
+    return null;
+  }
+
+  var isTest = new URLSearchParams(window.location.search).get("test") === "1";
+  var state = loadState();
+  if (!state) {
+    state = {
+      participantId: randomUUID(),
+      variant: assignVariant(),
+      isTest: isTest,
+      submitted: false
+    };
+  }
+  // ?test=1 로 다시 들어오면 테스트로 승격 (강등은 하지 않는다)
+  if (isTest) state.isTest = true;
+  function saveState() { storage.set(STATE_KEY, JSON.stringify(state)); }
+  saveState();
+
+  // ── 전송 ──────────────────────────────────────────────────────────
+  var configured = Boolean(CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY);
+
+  function readQueue() {
+    try { return JSON.parse(storage.get(QUEUE_KEY) || "[]"); }
+    catch (e) { return []; }
+  }
+  function writeQueue(q) { storage.set(QUEUE_KEY, JSON.stringify(q)); }
+
+  function postRows(table, rows) {
+    return fetch(CONFIG.SUPABASE_URL.replace(/\/+$/, "") + "/rest/v1/" + table, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": CONFIG.SUPABASE_ANON_KEY,
+        "Authorization": "Bearer " + CONFIG.SUPABASE_ANON_KEY,
+        "Prefer": "return=minimal"
+      },
+      body: JSON.stringify(rows),
+      keepalive: true            // 창을 닫아도 마지막 전송이 살아남게
+    }).then(function (res) {
+      if (!res.ok) {
+        return res.text().then(function (t) {
+          throw new Error(table + " " + res.status + " " + t.slice(0, 200));
+        });
+      }
+    });
+  }
+
+  // 실패한 전송은 큐에 쌓아두고 다음 기회에 다시 보낸다.
+  // 수업 중 37명이 동시에 들어올 때 한 명이라도 막히면 그 응답이 사라지므로.
+  function enqueue(table, row) {
+    var q = readQueue();
+    q.push({ table: table, row: row });
+    if (q.length > 200) q = q.slice(-200);
+    writeQueue(q);
+  }
+
+  var flushing = false;
+  function flush() {
+    if (!configured || flushing) return Promise.resolve();
+    var q = readQueue();
+    if (!q.length) return Promise.resolve();
+    flushing = true;
+
+    var byTable = {};
+    q.forEach(function (item) {
+      (byTable[item.table] = byTable[item.table] || []).push(item.row);
+    });
+
+    var jobs = Object.keys(byTable).map(function (t) {
+      return postRows(t, byTable[t]).then(
+        function () { return { table: t, ok: true }; },
+        function (err) { console.warn("[전송 실패]", err.message); return { table: t, ok: false }; }
+      );
+    });
+
+    return Promise.all(jobs).then(function (results) {
+      var failed = results.filter(function (r) { return !r.ok; })
+                          .map(function (r) { return r.table; });
+      writeQueue(readQueue().filter(function (item) {
+        return failed.indexOf(item.table) !== -1;
+      }));
+      flushing = false;
+      updateDoneStatus();
+    });
+  }
+
+  // ── 이벤트 기록 ───────────────────────────────────────────────────
+  var buttonClicks = {};
+
+  function track(eventName, detail) {
+    enqueue("events", {
+      participant_id: state.participantId,
+      variant: state.variant,
+      event_name: eventName,
+      detail: detail || {},
+      is_test: state.isTest,
+      client_ts: new Date().toISOString()
+    });
+    flush();
+  }
+
+  // ── 화면 전환 ─────────────────────────────────────────────────────
+  var steps = ["intro", "video", "price", "buy", "done"];
+  function show(name) {
+    steps.forEach(function (s) {
+      var el = document.getElementById("step-" + s);
+      if (el) el.hidden = (s !== name);
+    });
+    window.scrollTo(0, 0);
+  }
+
+  // ── 요소 ──────────────────────────────────────────────────────────
+  var $ = function (id) { return document.getElementById(id); };
+  var video        = $("video");
+  var videoError   = $("video-error");
+  var videoHint    = $("video-hint");
+  var btnVideoNext = $("btn-video-next");
+  var priceInput   = $("price");
+  var priceError   = $("price-error");
+  var btnPriceNext = $("btn-price-next");
+  var btnSubmit    = $("btn-submit");
+  var submitError  = $("submit-error");
+  var doneStatus   = $("done-status");
+
+  // ── 배너 ──────────────────────────────────────────────────────────
+  if (state.isTest) $("banner-test").hidden = false;
+  if (!configured) {
+    var b = $("banner-setup");
+    b.textContent = "⚠ 설정 전입니다 — config.js 에 Supabase 값을 넣기 전까지 응답이 저장되지 않습니다";
+    b.hidden = false;
+  }
+
+  // ── 버튼 클릭 횟수 (모든 버튼 공통) ───────────────────────────────
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-track-id]");
+    if (!btn || btn.disabled) return;
+    var id = btn.getAttribute("data-track-id");
+    buttonClicks[id] = (buttonClicks[id] || 0) + 1;
+    track("button_click", { button: id, count: buttonClicks[id] });
+  });
+
+  // ── 1. 안내 → 영상 ────────────────────────────────────────────────
+  $("btn-start").addEventListener("click", function () {
+    video.src = "videos/video_" + state.variant + ".mp4";
+    video.load();
+    show("video");
+  });
+
+  // ── 2. 영상 ───────────────────────────────────────────────────────
+  var playedOnce = false, completedOnce = false;
+
+  video.addEventListener("play", function () {
+    if (!playedOnce) { playedOnce = true; track("video_play", {}); }
+    else { track("video_play", { replay: true }); }
+  });
+
+  video.addEventListener("ended", function () {
+    btnVideoNext.disabled = false;
+    videoHint.textContent = "다음으로 넘어가 주세요.";
+    if (!completedOnce) { completedOnce = true; track("video_complete", {}); }
+    else { track("video_complete", { replay: true }); }
+  });
+
+  video.addEventListener("error", function () {
+    videoError.hidden = false;
+    // 영상이 없어도 참여를 막지는 않는다 (데이터에 video_complete 가 없으면 걸러낼 수 있다)
+    btnVideoNext.disabled = false;
+    videoHint.textContent = "영상을 불러오지 못했습니다. 다음으로 넘어갈 수 있습니다.";
+  });
+
+  btnVideoNext.addEventListener("click", function () { show("price"); });
+
+  // ── 3. 가격 입력 ──────────────────────────────────────────────────
+  var priceTracked = false;
+
+  function parsePrice(text) {
+    var digits = String(text).replace(/[^0-9]/g, "");
+    if (!digits) return null;
+    var n = parseInt(digits, 10);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function formatPrice(n) { return n.toLocaleString("ko-KR"); }
+
+  priceInput.addEventListener("input", function () {
+    var n = parsePrice(priceInput.value);
+    priceInput.value = (n === null) ? "" : formatPrice(Math.min(n, MAX_PRICE));
+
+    var valid = n !== null && n > 0 && n <= MAX_PRICE;
+    btnPriceNext.disabled = !valid;
+    priceError.hidden = true;
+
+    if (valid && !priceTracked) { priceTracked = true; track("price_input", {}); }
+  });
+
+  btnPriceNext.addEventListener("click", function () {
+    var n = parsePrice(priceInput.value);
+    if (n === null || n <= 0) {
+      priceError.textContent = "가격을 숫자로 입력해 주세요.";
+      priceError.hidden = false;
+      return;
+    }
+    show("buy");
+  });
+
+  // ── 4. 구매 의향 ──────────────────────────────────────────────────
+  var wouldBuy = null;
+
+  Array.prototype.forEach.call(document.querySelectorAll(".choice"), function (btn) {
+    btn.addEventListener("click", function () {
+      wouldBuy = btn.getAttribute("data-value") === "yes";
+      Array.prototype.forEach.call(document.querySelectorAll(".choice"), function (b) {
+        b.setAttribute("aria-checked", String(b === btn));
+      });
+      btnSubmit.disabled = false;
+      submitError.hidden = true;
+    });
+  });
+
+  // ── 5. 제출 ───────────────────────────────────────────────────────
+  btnSubmit.addEventListener("click", function () {
+    var price = parsePrice(priceInput.value);
+    if (price === null || price <= 0 || wouldBuy === null) {
+      submitError.textContent = "가격과 구매 의향을 모두 입력해 주세요.";
+      submitError.hidden = false;
+      return;
+    }
+    if (state.submitted) { show("done"); return; }
+
+    btnSubmit.disabled = true;
+    state.submitted = true;
+    saveState();
+
+    enqueue("responses", {
+      participant_id: state.participantId,
+      variant: state.variant,
+      price_krw: price,
+      would_buy: wouldBuy,
+      is_test: state.isTest,
+      button_clicks: buttonClicks,
+      client_ts: new Date().toISOString()
+    });
+    track("submit", {});
+    show("done");
+    flush();
+  });
+
+  // ── 완료 화면의 전송 상태 ─────────────────────────────────────────
+  function updateDoneStatus() {
+    if (!doneStatus) return;
+    var pending = readQueue().length;
+    if (!configured) {
+      doneStatus.textContent = "※ 설정 전이라 응답이 서버에 저장되지 않았습니다.";
+    } else if (pending > 0) {
+      doneStatus.textContent = "전송 중입니다. 잠시 창을 열어 두세요.";
+    } else {
+      doneStatus.textContent = "";
+    }
+  }
+
+  // ── 시작 ──────────────────────────────────────────────────────────
+  track("page_view", {});
+  flush();
+
+  // 창을 닫거나 탭을 가릴 때 남은 전송을 시도한다
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden") flush();
+  });
+  window.addEventListener("online", flush);
+
+  // 이미 제출한 사람이 다시 들어오면 완료 화면으로
+  if (state.submitted) show("done");
+  updateDoneStatus();
+
+  console.log("[실험] 그룹", state.variant, "| 테스트", state.isTest, "| 전송설정", configured);
+})();

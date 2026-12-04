@@ -1,0 +1,111 @@
+# 이 옷, 얼마일까요? — 가격 맞히기 실험 페이지
+
+데이터리터러시 기말발표의 `실험` 파트. 방문자를 A/B 두 영상 중 하나에 무작위 배정하고,
+추정가와 구매 의향, 퍼널 이벤트를 익명으로 수집합니다.
+
+## 파일
+
+| 파일 | 역할 |
+|---|---|
+| `index.html` | 화면 (안내 → 영상 → 가격 → 구매 의향 → 완료) |
+| `styles.css` | 무채색 전용 스타일 (`DESIGN.md` 의 실험 페이지 토큰) |
+| `app.js` | A/B 배정 · 퍼널 기록 · 전송 |
+| `config.js` | **Supabase URL / anon 키를 여기에 넣습니다** |
+| `schema.sql` | 테이블 + RLS 정책 (Supabase SQL Editor에 붙여넣기) |
+| `videos/` | `video_A.mp4`, `video_B.mp4` |
+| `deploy.sh` | 별도 공개 리포로 GitHub Pages 배포 |
+
+---
+
+## 설정 순서
+
+### 1. Supabase 테이블 만들기
+Supabase 대시보드 → **SQL Editor** → `schema.sql` 전체를 붙여넣고 **Run**.
+
+만들어지는 것:
+- `responses` — 참여자당 1행 (추정가, 구매 의향, 버튼 클릭 집계)
+- `events` — 퍼널 이벤트 (`page_view`, `video_play`, `video_complete`, `price_input`, `submit`, `button_click`)
+- RLS: **익명(anon)은 INSERT만** 가능. 읽기·수정·삭제 전부 차단
+
+### 2. 키 넣기
+대시보드 → Project Settings → API 에서 복사해 `config.js` 에 넣습니다.
+
+```js
+window.EXPERIMENT_CONFIG = {
+  SUPABASE_URL: "https://xxxxx.supabase.co",
+  SUPABASE_ANON_KEY: "eyJhbGciOi...",
+};
+```
+
+> 🚫 **`service_role` 키는 절대 넣지 마세요.** 전체 데이터를 읽고 지울 수 있는 키이고,
+> 웹페이지에 넣으면 누구나 볼 수 있습니다. `anon` 키는 공개 전제로 만들어진 키라 괜찮습니다.
+
+### 3. 영상 넣기
+`videos/README.md` 참고. 두 영상은 **한 가지 변수만** 달라야 합니다.
+
+### 4. 배포
+```bash
+./deploy.sh                      # 기본 리포 이름: price-image-experiment
+./deploy.sh 원하는-리포-이름        # 다른 이름으로
+```
+리포가 없으면 만들고, GitHub Pages를 켜고, 주소를 알려줍니다.
+`deploy.sh` 와 `schema.sql` 은 공개 사이트에 올리지 않습니다.
+
+---
+
+## 동작 방식
+
+### A/B 배정
+첫 방문 시 `crypto.getRandomValues` 로 50:50 배정 → `localStorage` 에 저장.
+**새로고침·재방문해도 같은 그룹**이 나옵니다. `Math.random()` 대신 암호학적 난수를 쓴 이유는
+배정이 한쪽으로 치우치지 않게 하기 위함입니다.
+
+### 내 테스트 응답 구분하기
+주소 끝에 `?test=1` 을 붙여 들어가면 `is_test = true` 로 저장되고 상단에 **테스트 모드** 띠가 보입니다.
+
+```
+https://<아이디>.github.io/price-image-experiment/?test=1
+```
+
+분석할 때는 `where is_test = false` 로 거르세요.
+
+> 이미 참여한 브라우저에서 다시 테스트하려면 개발자도구 → Application → Local Storage 에서
+> `pricequiz.state.v1` 을 지우거나, 시크릿 창을 쓰세요.
+
+### 전송 실패 대비
+Supabase 전송이 실패하면 `localStorage` 큐에 쌓고 재시도합니다
+(탭을 가릴 때, 네트워크가 돌아올 때). 수업 중 한 명이 막혀도 응답이 사라지지 않게 하기 위함입니다.
+
+---
+
+## 개인정보
+
+**저장하는 것**: 익명 `participant_id`(브라우저가 만든 난수 UUID), A/B 그룹, 추정가,
+구매 의향, 퍼널 이벤트, 버튼 클릭 수, 클라이언트 시각
+
+**저장하지 않는 것**: 이름, 이메일, 연락처, IP, User-Agent, 화면 해상도
+
+> ⚠️ 우리 테이블에는 IP를 넣지 않지만 **Supabase 인프라의 요청 로그에는 IP가 남습니다**
+> (우리가 끌 수 없는 영역). 발표에서는 "완전 익명"이 아니라 **"개인정보를 수집하지 않음"** 이라고
+> 쓰는 것이 정확합니다.
+
+---
+
+## 데이터 내려받기
+
+대시보드 → Table Editor → `responses` / `events` → Export CSV →
+`02_content/data/raw/` 에 저장 → `01_references/library.md` 에 등록 (링크 + 확인 날짜).
+
+`schema.sql` 아래쪽에 집계 쿼리 예시(그룹별 평균·중앙값, 퍼널, 버튼 클릭)가 주석으로 들어 있습니다.
+
+---
+
+## 디자인이 무채색인 이유
+
+실험에서 바꾸는 변수는 **영상 하나뿐**이어야 합니다. 페이지에 파란 버튼이 있으면 그 색이
+가격 인상에 영향을 줄 수 있고, 그러면 "영상이 추정가를 움직였다"고 말할 수 없게 됩니다.
+
+같은 이유로 **다크 모드도 끕니다**(`color-scheme: light`). 기기 설정에 따라 배경색이 달라지면
+그 자체가 통제되지 않은 변수입니다. 참여자 37명이 전부 같은 화면을 봐야 합니다.
+
+토큰은 `DESIGN.md` → "실험 페이지 전용 — 무채색 팔레트" 에 정의돼 있습니다.
