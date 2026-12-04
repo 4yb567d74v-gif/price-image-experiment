@@ -15,6 +15,8 @@
 | `images/` | `image_A.png`, `image_B.png` |
 | `add-images.sh` | 자극 이미지 두 장을 넣고 통제 조건을 점검 |
 | `deploy.sh` | 별도 공개 리포로 GitHub Pages 배포 |
+| `preflight.sh` | **공유 전 점검** — 통과해야 링크를 뿌린다 |
+| `make_stimuli.py` | 원본 사진 1장에서 A/B 자극을 만든다 (픽셀 동일성 검증 포함) |
 
 ---
 
@@ -60,6 +62,38 @@ window.EXPERIMENT_CONFIG = {
 ```
 리포가 없으면 만들고, GitHub Pages를 켜고, 주소를 알려줍니다.
 `deploy.sh` 와 `schema.sql` 은 공개 사이트에 올리지 않습니다.
+
+---
+
+## 🚦 링크 공유 전 — 반드시 통과시킬 것
+
+```bash
+./preflight.sh
+```
+
+실제 라이브 페이지를 받아보고, **실제로 한 건 넣어보고**, 읽기가 막혔는지까지 확인합니다.
+
+| 점검 | 내용 |
+|---|---|
+| 페이지 파일 | index/app/styles/config/이미지 2장이 전부 200 |
+| 자극 이미지 | 두 장의 해상도가 같은가, 용량 차이가 3배 미만인가 |
+| config.js | 비어 있지 않은가 |
+| 키 | **service_role 키가 공개돼 있지 않은가** (JWT 역할을 읽어 확인) |
+| 쓰기 | anon 키로 `events`·`responses` 에 실제로 INSERT 되는가 |
+| 읽기 | anon 으로 SELECT 가 **막혀 있는가** (RLS 정상) |
+
+`✅ 공유해도 됩니다` 가 나와야 링크를 뿌립니다.
+이 점검이 막는 사고는 하나입니다 — **37명이 참여했는데 데이터가 0건.**
+
+> 점검이 넣는 행은 `is_test=true` 입니다. 분석할 때 `where is_test = false` 로 거르세요.
+
+### 공유할 링크
+
+| 용도 | 주소 |
+|---|---|
+| **참여자 37명** | `https://<아이디>.github.io/price-image-experiment/` |
+| 내 테스트 | 위 주소 + `?test=1` |
+| 내 테스트 초기화 | 위 주소 + `?test=1&reset=1` |
 
 ---
 
