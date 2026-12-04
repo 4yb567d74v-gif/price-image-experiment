@@ -15,6 +15,7 @@
 | `images/` | `image_A.png`, `image_B.png` |
 | `add-images.sh` | 자극 이미지 두 장을 넣고 통제 조건을 점검 |
 | `deploy.sh` | 별도 공개 리포로 GitHub Pages 배포 |
+| `set-config.sh` | Supabase 값 입력 → 배포 → 점검을 한 번에 |
 | `preflight.sh` | **공유 전 점검** — 통과해야 링크를 뿌린다 |
 | `make_stimuli.py` | 원본 사진 1장에서 A/B 자극을 만든다 (픽셀 동일성 검증 포함) |
 
@@ -30,15 +31,16 @@ Supabase 대시보드 → **SQL Editor** → `schema.sql` 전체를 붙여넣고
 - `events` — 퍼널 이벤트 (`page_view`, `image_view`, `image_viewed`, `price_input`, `submit`, `button_click`)
 - RLS: **익명(anon)은 INSERT만** 가능. 읽기·수정·삭제 전부 차단
 
-### 2. 키 넣기
-대시보드 → Project Settings → API 에서 복사해 `config.js` 에 넣습니다.
+### 2. 키 넣기 + 배포 + 점검 (한 줄)
 
-```js
-window.EXPERIMENT_CONFIG = {
-  SUPABASE_URL: "https://xxxxx.supabase.co",
-  SUPABASE_ANON_KEY: "eyJhbGciOi...",
-};
+```bash
+./set-config.sh https://xxxxx.supabase.co eyJhbGciOi...
 ```
+
+`config.js` 에 값을 넣고 → `deploy.sh` 로 배포하고 → Pages 반영을 기다린 뒤 → `preflight.sh` 까지 돌립니다.
+
+**비밀 키는 넣기 전에 거부합니다** (`sb_secret_...` 또는 role=service_role 이면 멈춤).
+직접 `config.js` 를 고쳐도 되지만, 그럴 땐 `./deploy.sh && ./preflight.sh` 를 잊지 마세요.
 
 > 🚫 **`service_role` 키는 절대 넣지 마세요.** 전체 데이터를 읽고 지울 수 있는 키이고,
 > 웹페이지에 넣으면 누구나 볼 수 있습니다. `anon` 키는 공개 전제로 만들어진 키라 괜찮습니다.
